@@ -16,7 +16,6 @@ const icons = {
   brush: '<path d="m11 15 9-9a2.1 2.1 0 0 0-3-3l-9 9m3 3c0 4-4 6-8 5 2-1 1-3 2-5 1-2 4-3 6 0Z"/>',
   reset: '<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/>',
   person: '<circle cx="12" cy="8" r="3"/><path d="M6 19c0-4 2-6 6-6s6 2 6 6M3 9V3h6m6 0h6v6m0 6v6h-6M3 15v6h6"/>',
-  depth: '<path d="M4 7 12 3l8 4-8 4-8-4Zm0 5 8 4 8-4M4 17l8 4 8-4"/><path d="M12 7v14"/>',
 };
 function icon(name) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
@@ -83,7 +82,7 @@ function subject() {
   return '<div class="subject-card"><span class="subject-icon">' + icon('person') + '</span>' +
     '<strong>人物抠图</strong><span class="subtle" role="status" data-mask-status></span></div>';
 }
-const tools = {grid: ['网格', 'grid'], mask: ['抠图', 'brush'], depth: ['立体', 'depth']};
+const tools = {grid: ['网格', 'grid'], mask: ['抠图', 'brush']};
 function gridTools() {
   return '<div class="layout-controls">' + stepper('rows', '横格') + stepper('columns', '竖格') + '</div>' +
     '<div class="tool-sliders">' + widthControl() + insetControl() + '</div>';
@@ -101,26 +100,18 @@ function editor() {
     '<div id="tool-mask" class="tool-panel" data-panel="mask" inert>' + subject() +
     '<div class="mobile-brush" data-brush-tools inert>' + brushTools() + '</div>' +
     '<div class="mask-instruction" data-brush-tools inert><p class="subtle">涂抹照片，标记挡住白线的位置</p>' +
-    button('focusMask', '键盘修整', null, 'text') + '</div></div>' +
-    '<div id="tool-depth" class="tool-panel" data-panel="depth" inert>' +
-    '<div class="tool-sliders depth-sliders">' + field('depth', '人物突出', 0, 30, 1) + field('shadow', '人物投影', 0, 100, 5) +
-    field('frame', '画框厚度', 1, 8, 1) + '</div>' +
-    '<label class="depth-light-label" for="depth-light">光线方向</label><select id="depth-light" data-depth-light>' +
-    '<option value="left">左上</option><option value="top">正上</option><option value="right">右上</option></select>' +
-    '</div></div>' +
+    button('focusMask', '键盘修整', null, 'text') + '</div></div></div>' +
     footer() + '</aside></main></div>';
 }
 
 const stage = document.getElementById('stage');
 const phone = matchMedia('(max-width: 700px), (orientation: landscape) and (max-height: 480px) and (max-width: 960px)');
-const defaults = {rows: 3, columns: 3, width: 1.4, inset: 6, depth: 12, shadow: 55, frame: 3, light: 'left'};
+const defaults = {rows: 3, columns: 3, width: 1.4, inset: 6};
 const state = {...defaults, original: false, brush: null, panel: 'grid', maskStatus: 'empty', filename: ''};
 const photo = document.createElement('canvas');
 const mask = document.createElement('canvas');
 const maskView = document.createElement('canvas');
 const foreground = document.createElement('canvas');
-const personShadow = document.createElement('canvas');
-const edgeHighlight = document.createElement('canvas');
 const lines = document.createElement('canvas');
 const result = document.createElement('canvas');
 const undoStack = [];
@@ -177,7 +168,7 @@ function setPhoto(image) {
   const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
   const w = Math.max(1, Math.round(image.naturalWidth * scale));
   const h = Math.max(1, Math.round(image.naturalHeight * scale));
-  for (const canvas of [photo, foreground, personShadow, edgeHighlight, lines, result]) {
+  for (const canvas of [photo, foreground, lines, result]) {
     canvas.width = w;
     canvas.height = h;
   }
@@ -453,8 +444,6 @@ function composite() {
   const out = result.getContext('2d');
   const grid = lines.getContext('2d');
   const front = foreground.getContext('2d');
-  const shadow = personShadow.getContext('2d');
-  const edge = edgeHighlight.getContext('2d');
   grid.clearRect(0, 0, w, h);
   grid.fillStyle = '#ffffff';
   const thick = Math.min(w,h) * state.width / 100;
@@ -476,62 +465,11 @@ function composite() {
   front.drawImage(mask, 0, 0, w, h);
   front.globalCompositeOperation = 'source-over';
 
-  out.clearRect(0, 0, w, h);
-  out.fillStyle = '#f7f8f5';
+  out.fillStyle = '#fff';
   out.fillRect(0, 0, w, h);
-  out.drawImage(photo, box.pad, box.pad, box.w, box.h, box.pad, box.pad, box.w, box.h);
-  const frame = Math.max(1, Math.min(w, h) * state.frame / 100);
-  const bevel = state.light === 'top'
-    ? out.createLinearGradient(box.pad, box.pad, box.pad, box.pad + box.h)
-    : out.createLinearGradient(box.pad, box.pad, box.pad + box.w, box.pad + box.h);
-  if (state.light === 'right') {
-    bevel.addColorStop(0, 'rgba(255,255,255,.82)');
-    bevel.addColorStop(.5, 'rgba(255,255,255,.08)');
-    bevel.addColorStop(1, 'rgba(20,28,22,.42)');
-  } else if (state.light === 'top') {
-    bevel.addColorStop(0, 'rgba(255,255,255,.86)');
-    bevel.addColorStop(.5, 'rgba(255,255,255,.1)');
-    bevel.addColorStop(1, 'rgba(20,28,22,.36)');
-  } else {
-    bevel.addColorStop(0, 'rgba(255,255,255,.9)');
-    bevel.addColorStop(.5, 'rgba(255,255,255,.08)');
-    bevel.addColorStop(1, 'rgba(20,28,22,.4)');
-  }
-  out.save();
-  out.lineWidth = frame * 1.8;
-  out.strokeStyle = 'rgba(22,31,25,.22)';
-  out.strokeRect(box.pad + frame * .5, box.pad + frame * .5, box.w - frame, box.h - frame);
-  out.lineWidth = Math.max(1, frame * .65);
-  out.strokeStyle = bevel;
-  out.strokeRect(box.pad + frame * .7, box.pad + frame * .7, box.w - frame * 1.4, box.h - frame * 1.4);
-  out.restore();
-  out.save();
-  out.shadowColor = 'rgba(20,28,22,.28)';
-  out.shadowBlur = Math.max(1, frame * .45);
-  out.shadowOffsetX = state.light === 'left' ? frame * .18 : -frame * .12;
-  out.shadowOffsetY = frame * .28;
-  out.drawImage(lines, 0, 0);
-  out.restore();
-  shadow.clearRect(0, 0, w, h);
-  shadow.save();
-  shadow.shadowColor = 'rgba(12,18,14,' + (state.shadow / 100 * .72) + ')';
-  shadow.shadowBlur = Math.max(0, Math.min(w, h) * .012 * (state.shadow / 55));
-  const direction = state.light === 'right' ? -1 : state.light === 'top' ? 0 : 1;
-  shadow.shadowOffsetX = direction * Math.min(w, h) * state.depth / 220;
-  shadow.shadowOffsetY = Math.min(w, h) * state.depth / 180;
-  shadow.drawImage(foreground, 0, 0);
-  shadow.restore();
-  out.drawImage(personShadow, 0, 0);
-  edge.clearRect(0, 0, w, h);
-  edge.save();
-  edge.shadowColor = 'rgba(255,255,255,.62)';
-  edge.shadowBlur = Math.max(1, Math.min(w, h) * .0035);
-  edge.shadowOffsetX = state.light === 'right' ? 1 : state.light === 'left' ? -1 : 0;
-  edge.shadowOffsetY = state.light === 'top' ? 1 : -1;
-  edge.drawImage(foreground, 0, 0);
-  edge.restore();
-  out.drawImage(edgeHighlight, 0, 0);
   out.drawImage(foreground, 0, 0);
+  out.drawImage(photo, box.pad, box.pad, box.w, box.h, box.pad, box.pad, box.w, box.h);
+  out.drawImage(lines, 0, 0);
 }
 function render() {
   if (!photo.dataset.ready) return;
@@ -638,10 +576,8 @@ function sync() {
     node.style.setProperty('--fill', (node.valueAsNumber - Number(node.min)) * 100 / (Number(node.max) - Number(node.min)) + '%');
   });
   app.querySelectorAll('[data-value]').forEach(node => {
-    node.value = Number(state[node.dataset.value].toFixed(2)) + (node.dataset.value === 'depth' ? '' : '%');
+    node.value = Number(state[node.dataset.value].toFixed(2)) + '%';
   });
-  const lightSelect = app.querySelector('[data-depth-light]');
-  if (lightSelect) { lightSelect.value = state.light; lightSelect.disabled = !ready || removing; }
   app.querySelector('[data-action=original]').setAttribute('aria-pressed', state.original);
   app.querySelectorAll('[data-action=open]').forEach(node => node.disabled = importing || removing);
   app.querySelectorAll('[data-action=original], [data-action=reset]').forEach(node => node.disabled = !ready || removing);
@@ -766,12 +702,6 @@ stage.addEventListener('input', event => {
 });
 stage.addEventListener('change', event => {
   if (event.target.dataset.range) saveSettings();
-  if (event.target.matches('[data-depth-light]')) {
-    state.light = event.target.value;
-    state.original = false;
-    saveSettings();
-    sync();
-  }
 });
 guideImport.addEventListener('click', () => {
   guide.close();
