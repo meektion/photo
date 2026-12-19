@@ -479,7 +479,9 @@ function composite() {
   out.fillRect(0, 0, w, h);
   out.drawImage(photo, box.pad, box.pad, box.w, box.h, box.pad, box.pad, box.w, box.h);
   const frame = Math.max(1, Math.min(w, h) * state.frame / 100);
-  const bevel = out.createLinearGradient(box.pad, box.pad, box.pad + box.w, box.pad + box.h);
+  const bevel = state.light === 'top'
+    ? out.createLinearGradient(box.pad, box.pad, box.pad, box.pad + box.h)
+    : out.createLinearGradient(box.pad, box.pad, box.pad + box.w, box.pad + box.h);
   if (state.light === 'right') {
     bevel.addColorStop(0, 'rgba(255,255,255,.82)');
     bevel.addColorStop(.5, 'rgba(255,255,255,.08)');
@@ -512,7 +514,7 @@ function composite() {
   shadow.save();
   shadow.shadowColor = 'rgba(12,18,14,' + (state.shadow / 100 * .72) + ')';
   shadow.shadowBlur = Math.max(0, Math.min(w, h) * .012 * (state.shadow / 55));
-  const direction = state.light === 'right' ? -1 : 1;
+  const direction = state.light === 'right' ? -1 : state.light === 'top' ? 0 : 1;
   shadow.shadowOffsetX = direction * Math.min(w, h) * state.depth / 220;
   shadow.shadowOffsetY = Math.min(w, h) * state.depth / 180;
   shadow.drawImage(foreground, 0, 0);
@@ -625,7 +627,7 @@ function sync() {
     node.style.setProperty('--fill', (node.valueAsNumber - Number(node.min)) * 100 / (Number(node.max) - Number(node.min)) + '%');
   });
   app.querySelectorAll('[data-value]').forEach(node => {
-    node.value = Number(state[node.dataset.value].toFixed(2)) + (['depth','frame'].includes(node.dataset.value) ? '' : '%');
+    node.value = Number(state[node.dataset.value].toFixed(2)) + (node.dataset.value === 'depth' ? '' : '%');
   });
   const lightSelect = app.querySelector('[data-depth-light]');
   if (lightSelect) { lightSelect.value = state.light; lightSelect.disabled = !ready || removing; }
