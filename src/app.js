@@ -120,6 +120,7 @@ const mask = document.createElement('canvas');
 const maskView = document.createElement('canvas');
 const foreground = document.createElement('canvas');
 const personShadow = document.createElement('canvas');
+const edgeHighlight = document.createElement('canvas');
 const lines = document.createElement('canvas');
 const result = document.createElement('canvas');
 const undoStack = [];
@@ -176,7 +177,7 @@ function setPhoto(image) {
   const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
   const w = Math.max(1, Math.round(image.naturalWidth * scale));
   const h = Math.max(1, Math.round(image.naturalHeight * scale));
-  for (const canvas of [photo, foreground, personShadow, lines, result]) {
+  for (const canvas of [photo, foreground, personShadow, edgeHighlight, lines, result]) {
     canvas.width = w;
     canvas.height = h;
   }
@@ -453,6 +454,7 @@ function composite() {
   const grid = lines.getContext('2d');
   const front = foreground.getContext('2d');
   const shadow = personShadow.getContext('2d');
+  const edge = edgeHighlight.getContext('2d');
   grid.clearRect(0, 0, w, h);
   grid.fillStyle = '#ffffff';
   const thick = Math.min(w,h) * state.width / 100;
@@ -520,6 +522,15 @@ function composite() {
   shadow.drawImage(foreground, 0, 0);
   shadow.restore();
   out.drawImage(personShadow, 0, 0);
+  edge.clearRect(0, 0, w, h);
+  edge.save();
+  edge.shadowColor = 'rgba(255,255,255,.62)';
+  edge.shadowBlur = Math.max(1, Math.min(w, h) * .0035);
+  edge.shadowOffsetX = state.light === 'right' ? 1 : state.light === 'left' ? -1 : 0;
+  edge.shadowOffsetY = state.light === 'top' ? 1 : -1;
+  edge.drawImage(foreground, 0, 0);
+  edge.restore();
+  out.drawImage(edgeHighlight, 0, 0);
   out.drawImage(foreground, 0, 0);
 }
 function render() {
