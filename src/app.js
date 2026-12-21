@@ -283,9 +283,9 @@ async function openPhoto(id, {showTools = false} = {}) {
     if (decodedMask) setMask(decodedMask);
     state.maskStatus = saved.status;
   } else {
-    if (segmentation?.matte) setMask(segmentation.matte);
-    state.maskStatus = segmentation?.matte ? 'ready' : 'manual';
-    commitMask(Boolean(segmentation?.matte));
+    if (segmentation) setMask(segmentation);
+    state.maskStatus = segmentation ? 'ready' : 'manual';
+    commitMask(Boolean(segmentation));
   }
   if (state.panel === 'mask') state.brush = 'add';
   sync();
