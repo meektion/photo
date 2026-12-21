@@ -490,7 +490,7 @@ function composite() {
   fade.addColorStop(0, 'rgba(0,0,0,1)');
   fade.addColorStop(1, 'rgba(0,0,0,0)');
   upper.fillStyle = fade;
-  upper.fillRect(0, h * 0.54, w, h * 0.14);
+  upper.fillRect(0, 0, w, h * 0.68);
   upper.globalCompositeOperation = 'source-over';
   out.drawImage(upperLayer, 0, 0);
 }
