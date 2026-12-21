@@ -113,6 +113,7 @@ const mask = document.createElement('canvas');
 const maskView = document.createElement('canvas');
 const foreground = document.createElement('canvas');
 const upperLayer = document.createElement('canvas');
+const baseLayer = document.createElement('canvas');
 const lines = document.createElement('canvas');
 const result = document.createElement('canvas');
 const undoStack = [];
@@ -150,7 +151,6 @@ let importing = false;
 let importProgress;
 let removing = false;
 let warnedStorage = false;
-let semanticLayers = [];
 
 async function loadImage(url) {
   const image = new Image();
@@ -170,7 +170,7 @@ function setPhoto(image) {
   const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
   const w = Math.max(1, Math.round(image.naturalWidth * scale));
   const h = Math.max(1, Math.round(image.naturalHeight * scale));
-  for (const canvas of [photo, foreground, upperLayer, lines, result]) {
+  for (const canvas of [photo, foreground, upperLayer, baseLayer, lines, result]) {
     canvas.width = w;
     canvas.height = h;
   }
@@ -279,7 +279,6 @@ async function openPhoto(id, {showTools = false} = {}) {
   if (revision !== photoRevision) return;
   const segmentation = await estimatePortrait(image).catch(() => null);
   if (revision !== photoRevision) return;
-  semanticLayers = segmentation?.layers ?? [];
   if (decodedMask || (saved?.status === 'manual' && !saved.blob)) {
     if (decodedMask) setMask(decodedMask);
     state.maskStatus = saved.status;
@@ -315,7 +314,6 @@ async function openSample() {
     state.maskStatus = 'ready';
     setPhoto(image);
     setMask(matte);
-    semanticLayers = [];
     if (state.panel === 'mask') state.brush = 'add';
     sync();
   } catch {
@@ -470,27 +468,47 @@ function composite() {
   out.drawImage(photo, box.pad, box.pad, box.w, box.h, box.pad, box.pad, box.w, box.h);
   out.drawImage(lines, 0, 0);
 
-  // Base cut-out: keep the original segmentation matte and lift the whole person.
-  const centerX = w / 2;
-  const centerY = h / 2;
-  out.save();
-  out.translate(centerX, centerY);
-  out.scale(1.025, 1.025);
-  out.drawImage(foreground, -centerX, -centerY);
-  out.restore();
+  // Find the current person matte bounds so the breakout adapts to different portraits.
+  const maskPixels = mask.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, mask.width, mask.height).data;
+  let minY = mask.height, maxY = -1;
+  for (let y = 0; y < mask.height; y++) {
+    for (let x = 0; x < mask.width; x++) {
+      if (maskPixels[(y * mask.width + x) * 4 + 3] < 32) continue;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
 
-  // Reuse the model's semantic masks to give face, hair, skin and clothing
-  // slightly different forward planes. Accessories stay on the base layer.
-  const layerScales = [1.065, 1.055, 1.08, 1.035];
-  semanticLayers.slice(0, 4).forEach((layer, index) => {
-    if (!layer) return;
-    const scale = layerScales[index];
-    out.save();
-    out.translate(centerX, centerY);
-    out.scale(scale, scale);
-    out.drawImage(layer, -centerX, -centerY, w, h);
-    out.restore();
-  });
+  if (maxY > minY) {
+    const top = minY * h / mask.height;
+    const personHeight = (maxY - minY) * h / mask.height;
+    const split = top + personHeight * 0.64;
+    const fadeEnd = top + personHeight * 0.78;
+
+    // Lift the upper body as one coherent cut-out plane, rather than scaling
+    // separate semantic fragments that create doubled facial/edge details.
+    const upper = upperLayer.getContext('2d');
+    upper.clearRect(0, 0, w, h);
+    upper.drawImage(foreground, 0, 0);
+    upper.globalCompositeOperation = 'destination-in';
+    const upperFade = upper.createLinearGradient(0, split, 0, fadeEnd);
+    upperFade.addColorStop(0, 'rgba(0,0,0,1)');
+    upperFade.addColorStop(1, 'rgba(0,0,0,0)');
+    upper.fillStyle = upperFade;
+    upper.fillRect(0, 0, w, h);
+    upper.globalCompositeOperation = 'source-over';
+
+    const base = baseLayer.getContext('2d');
+    base.clearRect(0, 0, w, h);
+    base.drawImage(foreground, 0, 0);
+    base.globalCompositeOperation = 'destination-out';
+    base.drawImage(upperLayer, 0, 0);
+    base.globalCompositeOperation = 'source-over';
+    out.drawImage(baseLayer, 0, 0);
+    out.drawImage(upperLayer, 0, -personHeight * 0.025, w, h);
+  } else {
+    out.drawImage(foreground, 0, 0);
+  }
 }
 function render() {
   if (!photo.dataset.ready) return;
