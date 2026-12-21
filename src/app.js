@@ -470,19 +470,24 @@ function composite() {
 
   // Find the current person matte bounds so the breakout adapts to different portraits.
   const maskPixels = mask.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, mask.width, mask.height).data;
-  let minY = mask.height, maxY = -1;
+  let minX = mask.width, maxX = -1, minY = mask.height, maxY = -1;
   for (let y = 0; y < mask.height; y++) {
     for (let x = 0; x < mask.width; x++) {
       if (maskPixels[(y * mask.width + x) * 4 + 3] < 32) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
     }
   }
 
-  if (maxY > minY) {
+  if (maxX > minX && maxY > minY) {
+    const personLeft = minX * w / mask.width;
+    const personWidth = (maxX - minX) * w / mask.width;
+    const personCenterX = personLeft + personWidth / 2;
     const top = minY * h / mask.height;
     const personHeight = (maxY - minY) * h / mask.height;
-    const split = top + personHeight * 0.64;
+    const split = top + personHeight * 0.62;
     const fadeEnd = top + personHeight * 0.78;
 
     // Lift the upper body as one coherent cut-out plane, rather than scaling
@@ -505,7 +510,17 @@ function composite() {
     base.drawImage(upperLayer, 0, 0);
     base.globalCompositeOperation = 'source-over';
     out.drawImage(baseLayer, 0, 0);
-    out.drawImage(upperLayer, 0, -personHeight * 0.025, w, h);
+
+    // Push the upper body toward the viewer around the chest line:
+    // the head rises and shoulders widen while the lower body stays anchored.
+    const forwardScale = 1.08;
+    const liftY = personHeight * 0.035;
+    out.save();
+    out.translate(personCenterX, split - liftY);
+    out.scale(forwardScale, forwardScale);
+    out.translate(-personCenterX, -split);
+    out.drawImage(upperLayer, 0, 0);
+    out.restore();
   } else {
     out.drawImage(foreground, 0, 0);
   }
