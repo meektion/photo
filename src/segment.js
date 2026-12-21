@@ -26,26 +26,47 @@ export async function estimatePortrait(image) {
   working.getContext('2d').drawImage(image, 0, 0, working.width, working.height);
 
   let matte = null;
-  // Hair, skin, clothing, and accessories are all foreground in the multiclass model.
+  let layers = [];
+  // Class order: background, hair, body-skin, face-skin, clothes, accessories.
+  // Keep the existing background matte and also preserve the semantic foreground masks.
   segmenter.segment(working, result => {
-    const background = result.confidenceMasks?.[0];
+    const masks = result.confidenceMasks;
+    const background = masks?.[0];
     if (!background) throw new Error('Missing background confidence mask');
-    const confidence = background.getAsFloat32Array();
-    const canvas = document.createElement('canvas');
-    canvas.width = background.width;
-    canvas.height = background.height;
-    const ctx = canvas.getContext('2d');
-    const pixels = ctx.createImageData(canvas.width, canvas.height);
-    let solidPixels = 0;
-    for (let i = 0; i < confidence.length; i++) {
-      const person = 1 - confidence[i];
-      const alpha = Math.max(0, Math.min(1, (person - 0.30) / 0.40));
-      pixels.data[i * 4 + 3] = Math.round(255 * alpha);
-      if (person >= 0.70) solidPixels++;
-    }
-    if (solidPixels < confidence.length * 0.002) return;
-    ctx.putImageData(pixels, 0, 0);
-    matte = canvas;
+    const width = background.width;
+    const height = background.height;
+    const makeMask = (source, invert = false) => {
+      const confidence = source.getAsFloat32Array();
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      const pixels = ctx.createImageData(width, height);
+      let solidPixels = 0;
+      for (let i = 0; i < confidence.length; i++) {
+        const value = invert ? 1 - confidence[i] : confidence[i];
+        const alpha = Math.max(0, Math.min(1, (value - 0.30) / 0.40));
+        pixels.data[i * 4 + 3] = Math.round(255 * alpha);
+        if (value >= 0.70) solidPixels++;
+      }
+      if (solidPixels < confidence.length * 0.002) return null;
+      ctx.putImageData(pixels, 0, 0);
+      return canvas;
+    };
+    matte = makeMask(background, true);
+    if (!matte) return;
+    layers = masks.slice(1).map(mask => makeMask(mask)).map(mask => {
+      if (!mask) return null;
+      const layer = document.createElement('canvas');
+      layer.width = width;
+      layer.height = height;
+      const ctx = layer.getContext('2d');
+      ctx.drawImage(working, 0, 0, width, height);
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(mask, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      return layer;
+    });
   });
-  return matte;
+  return matte ? {matte, layers} : null;
 }
