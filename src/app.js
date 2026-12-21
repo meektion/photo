@@ -112,6 +112,7 @@ const photo = document.createElement('canvas');
 const mask = document.createElement('canvas');
 const maskView = document.createElement('canvas');
 const foreground = document.createElement('canvas');
+const upperLayer = document.createElement('canvas');
 const lines = document.createElement('canvas');
 const result = document.createElement('canvas');
 const undoStack = [];
@@ -168,7 +169,7 @@ function setPhoto(image) {
   const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
   const w = Math.max(1, Math.round(image.naturalWidth * scale));
   const h = Math.max(1, Math.round(image.naturalHeight * scale));
-  for (const canvas of [photo, foreground, lines, result]) {
+  for (const canvas of [photo, foreground, upperLayer, lines, result]) {
     canvas.width = w;
     canvas.height = h;
   }
@@ -466,16 +467,32 @@ function composite() {
   out.drawImage(photo, box.pad, box.pad, box.w, box.h, box.pad, box.pad, box.w, box.h);
   out.drawImage(lines, 0, 0);
 
-  // Keep the existing AI matte, but lift the cut-out subject slightly above the grid.
-  // This creates a restrained still-photo breakout without adding a depth model or shadow.
-  const lift = 1.045;
+  // Base cut-out: keep the original segmentation matte and lift the whole person.
   const centerX = w / 2;
   const centerY = h / 2;
   out.save();
   out.translate(centerX, centerY);
-  out.scale(lift, lift);
+  out.scale(1.025, 1.025);
   out.drawImage(foreground, -centerX, -centerY);
   out.restore();
+
+  // A softly blended upper-body layer adds a little more forward presence
+  // around the head and shoulders, without a fake drop shadow or another model.
+  const upper = upperLayer.getContext('2d');
+  upper.clearRect(0, 0, w, h);
+  upper.save();
+  upper.translate(centerX, h * 0.43);
+  upper.scale(1.075, 1.075);
+  upper.drawImage(foreground, -centerX, -h * 0.43);
+  upper.restore();
+  upper.globalCompositeOperation = 'destination-in';
+  const fade = upper.createLinearGradient(0, h * 0.54, 0, h * 0.68);
+  fade.addColorStop(0, 'rgba(0,0,0,1)');
+  fade.addColorStop(1, 'rgba(0,0,0,0)');
+  upper.fillStyle = fade;
+  upper.fillRect(0, h * 0.54, w, h * 0.14);
+  upper.globalCompositeOperation = 'source-over';
+  out.drawImage(upperLayer, 0, 0);
 }
 function render() {
   if (!photo.dataset.ready) return;
