@@ -150,6 +150,7 @@ let importing = false;
 let importProgress;
 let removing = false;
 let warnedStorage = false;
+let semanticLayers = [];
 
 async function loadImage(url) {
   const image = new Image();
@@ -276,15 +277,16 @@ async function openPhoto(id, {showTools = false} = {}) {
   setPhoto(image);
   const decodedMask = saved?.blob ? await loadBlob(saved.blob).catch(() => undefined) : undefined;
   if (revision !== photoRevision) return;
+  const segmentation = await estimatePortrait(image).catch(() => null);
+  if (revision !== photoRevision) return;
+  semanticLayers = segmentation?.layers ?? [];
   if (decodedMask || (saved?.status === 'manual' && !saved.blob)) {
     if (decodedMask) setMask(decodedMask);
     state.maskStatus = saved.status;
   } else {
-    const matte = await estimatePortrait(image).catch(() => null);
-    if (revision !== photoRevision) return;
-    if (matte) setMask(matte);
-    state.maskStatus = matte ? 'ready' : 'manual';
-    commitMask(Boolean(matte));
+    if (segmentation?.matte) setMask(segmentation.matte);
+    state.maskStatus = segmentation?.matte ? 'ready' : 'manual';
+    commitMask(Boolean(segmentation?.matte));
   }
   if (state.panel === 'mask') state.brush = 'add';
   sync();
@@ -313,6 +315,7 @@ async function openSample() {
     state.maskStatus = 'ready';
     setPhoto(image);
     setMask(matte);
+    semanticLayers = [];
     if (state.panel === 'mask') state.brush = 'add';
     sync();
   } catch {
@@ -476,23 +479,18 @@ function composite() {
   out.drawImage(foreground, -centerX, -centerY);
   out.restore();
 
-  // A softly blended upper-body layer adds a little more forward presence
-  // around the head and shoulders, without a fake drop shadow or another model.
-  const upper = upperLayer.getContext('2d');
-  upper.clearRect(0, 0, w, h);
-  upper.save();
-  upper.translate(centerX, h * 0.43);
-  upper.scale(1.075, 1.075);
-  upper.drawImage(foreground, -centerX, -h * 0.43);
-  upper.restore();
-  upper.globalCompositeOperation = 'destination-in';
-  const fade = upper.createLinearGradient(0, h * 0.54, 0, h * 0.68);
-  fade.addColorStop(0, 'rgba(0,0,0,1)');
-  fade.addColorStop(1, 'rgba(0,0,0,0)');
-  upper.fillStyle = fade;
-  upper.fillRect(0, 0, w, h * 0.68);
-  upper.globalCompositeOperation = 'source-over';
-  out.drawImage(upperLayer, 0, 0);
+  // Reuse the model's semantic masks to give face, hair, skin and clothing
+  // slightly different forward planes. Accessories stay on the base layer.
+  const layerScales = [1.065, 1.055, 1.08, 1.035];
+  semanticLayers.slice(0, 4).forEach((layer, index) => {
+    if (!layer) return;
+    const scale = layerScales[index];
+    out.save();
+    out.translate(centerX, centerY);
+    out.scale(scale, scale);
+    out.drawImage(layer, -centerX, -centerY, w, h);
+    out.restore();
+  });
 }
 function render() {
   if (!photo.dataset.ready) return;
