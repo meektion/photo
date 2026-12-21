@@ -455,10 +455,6 @@ function composite() {
     const y = box.pad + box.h * step / state.rows;
     grid.fillRect(box.pad, y - thick / 2, box.w, thick);
   }
-  grid.globalCompositeOperation = 'destination-out';
-  grid.drawImage(mask, 0, 0, w, h);
-  grid.globalCompositeOperation = 'source-over';
-
   front.clearRect(0, 0, w, h);
   front.drawImage(photo, 0, 0);
   front.globalCompositeOperation = 'destination-in';
@@ -467,9 +463,19 @@ function composite() {
 
   out.fillStyle = '#fff';
   out.fillRect(0, 0, w, h);
-  out.drawImage(foreground, 0, 0);
   out.drawImage(photo, box.pad, box.pad, box.w, box.h, box.pad, box.pad, box.w, box.h);
   out.drawImage(lines, 0, 0);
+
+  // Keep the existing AI matte, but lift the cut-out subject slightly above the grid.
+  // This creates a restrained still-photo breakout without adding a depth model or shadow.
+  const lift = 1.045;
+  const centerX = w / 2;
+  const centerY = h / 2;
+  out.save();
+  out.translate(centerX, centerY);
+  out.scale(lift, lift);
+  out.drawImage(foreground, -centerX, -centerY);
+  out.restore();
 }
 function render() {
   if (!photo.dataset.ready) return;
